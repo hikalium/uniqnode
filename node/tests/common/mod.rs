@@ -599,3 +599,116 @@ fn answer(
     let _ = writer.write_all(&canned.body);
     let _ = writer.flush();
 }
+
+/// 127.0.0.1 の別ポートで待つ偽の埋め込みサーバ。llama-server の POST /v1/embeddings と同じ形の応答を
+/// 返し、ベクトルは入力の文字だけで決まる(同じ入力には必ず同じベクトルを返す)。serve と埋め込みサーバの
+/// やり取り(片方の経路だけで結果を作ったと応答が言うこと、書き込みの後に欠けたベクトルを補うこと)を、
+/// 実際の埋め込みモデルなしに CI で確かめるためのもので、順位の質は見ない(順位を見るテストは実際の
+/// サーバを要求し、`#[ignore]` にしてある。docs/design/TESTING.md)。応答ごとに接続を閉じる。
+pub struct FakeEmbedder {
+    pub address: String,
+    requests: Arc<Mutex<usize>>,
+}
+
+impl FakeEmbedder {
+    pub fn start() -> FakeEmbedder {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake embedder");
+        let address = listener.local_addr().expect("addr").to_string();
+        let requests = Arc::new(Mutex::new(0usize));
+        let counted = requests.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let counted = counted.clone();
+                std::thread::spawn(move || {
+                    if answer_embeddings(stream) {
+                        *counted.lock().expect("lock") += 1;
+                    }
+                });
+            }
+        });
+        FakeEmbedder { address, requests }
+    }
+
+    /// serve の `--embed` に渡す URL。
+    pub fn url(&self) -> String {
+        format!("http://{}/v1/embeddings", self.address)
+    }
+
+    /// 答えた要求の数(serve が実際にこのサーバへ埋め込みを頼んだことの証)。
+    pub fn requests(&self) -> usize {
+        *self.requests.lock().expect("lock")
+    }
+}
+
+/// 文字ごとに、その符号位置で決まる次元へ 1 を足し、長さ 1 に揃える。文字の無い入力は最初の次元だけを持つ。
+pub fn fake_vector(text: &str) -> Vec<f32> {
+    let dimension = uniqnode::embed::DEFAULT_EMBEDDING_DIMENSION;
+    let mut vector = vec![0.0f32; dimension];
+    for c in text.chars() {
+        vector[c as usize % dimension] += 1.0;
+    }
+    let norm = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if norm == 0.0 {
+        vector[0] = 1.0;
+    } else {
+        vector.iter_mut().for_each(|x| *x /= norm);
+    }
+    vector
+}
+
+/// 要求を 1 本読んで答える。答えた(要求が読めた)なら true。
+fn answer_embeddings(stream: TcpStream) -> bool {
+    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+    let mut length = 0usize;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return false;
+        }
+        let line = line.trim_end_matches(['\r', '\n']);
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    let mut body = vec![0u8; length];
+    if reader.read_exact(&mut body).is_err() {
+        return false;
+    }
+    let inputs: Vec<String> = match uniqnode::json::Json::parse(&String::from_utf8_lossy(&body)) {
+        Ok(uniqnode::json::Json::Object(fields)) => match fields.into_iter().find(|(n, _)| n == "input") {
+            Some((_, uniqnode::json::Json::Array(items))) => items
+                .into_iter()
+                .filter_map(|item| match item {
+                    uniqnode::json::Json::Text(text) => Some(text),
+                    _ => None,
+                })
+                .collect(),
+            Some((_, uniqnode::json::Json::Text(text))) => vec![text],
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    let data: Vec<String> = inputs
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let numbers: Vec<String> = fake_vector(text).iter().map(|x| format!("{x}")).collect();
+            format!("{{\"index\":{index},\"embedding\":[{}]}}", numbers.join(","))
+        })
+        .collect();
+    let body = format!("{{\"data\":[{}],\"model\":\"fake\"}}", data.join(","));
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let mut writer = stream;
+    let _ = writer.write_all(response.as_bytes());
+    let _ = writer.flush();
+    true
+}

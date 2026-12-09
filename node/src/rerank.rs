@@ -496,6 +496,7 @@ mod tests {
     /// 順位が問いに応じて動くこと、得点が 0..1 に収まらない値であること(閾値に使えない
     /// ことの実測)、深さより後ろの候補が元の順で残ることを見る。
     #[test]
+    #[ignore = "実際のリランカー (127.0.0.1:8084 の llama-server) が要る。vega で cargo test -- --ignored を付けて回す"]
     fn the_running_reranker_reorders_the_candidates() {
         let reranker = require_rerank_server();
         // 意味検索が取り違えやすい形(問いの語がどの候補にも現れない)を使う。正解を

@@ -461,6 +461,7 @@ fn the_low_information_filter_finds_nothing_to_drop_on_the_fixed_corpus() {
 /// 部品(RRF の融合・コサイン・応答の読み取り・キャッシュの往復)の検査はサーバを要求
 /// しない単体テスト(node/src/embed.rs)の側にある。
 #[test]
+#[ignore = "実際の埋め込みモデル (127.0.0.1:8083 の llama-server) が要る。vega で cargo test -- --ignored を付けて回す"]
 fn embedding_and_fusion_hold_the_recorded_baseline_on_the_fixed_corpus() {
     let embedder = common::require_embedding_server();
     let indexed = indexed_corpus_with("embedding", Some(&embedder), CORPUS);
@@ -626,6 +627,7 @@ fn embedding_and_fusion_hold_the_recorded_baseline_on_the_fixed_corpus() {
 /// 1e-4 級でずれる(GPU の畳み込み順序)ので、僅差の順位は揺れうるためである。固定
 /// するのは「10 件以内に入る」という到達の事実で、実測の順位はコメントに残す。
 #[test]
+#[ignore = "実際の埋め込みモデル (127.0.0.1:8083 の llama-server) が要る。vega で cargo test -- --ignored を付けて回す"]
 fn the_vocabulary_gap_pairs_that_semantics_reaches() {
     let embedder = common::require_embedding_server();
     let indexed = indexed_corpus_with("gap-semantics", Some(&embedder), CORPUS);

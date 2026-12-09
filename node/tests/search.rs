@@ -185,6 +185,7 @@ fn a_collection_filter_narrows_the_search_scope() {
 /// 経路は運用と同じ順序である: CLI で取り込み、CLI でベクトルを作り(serve は止めた
 /// まま。ストアは二重に開けない)、そのあと serve を --embed 付きで起こす。
 #[test]
+#[ignore = "実際の埋め込みモデル (127.0.0.1:8083 の llama-server) が要る。vega で cargo test -- --ignored を付けて回す"]
 fn a_paraphrased_query_reaches_its_section_through_the_search_api() {
     require_embedding_server();
     let dir = unique_dir("search-embedding");
@@ -264,11 +265,11 @@ fn a_paraphrased_query_reaches_its_section_through_the_search_api() {
 /// ではなく「片肺だったと言うこと」だけを測る)。
 #[test]
 fn hybrid_says_when_bm25_matched_nothing_and_the_fusion_was_one_sided() {
-    require_embedding_server();
+    let embedder = FakeEmbedder::start();
     let dir = unique_dir("search-one-sided");
     let server = start_server_at_with_args(
         dir.clone(),
-        &["--embed", uniqnode::embed::DEFAULT_EMBEDDING_URL],
+        &["--embed", &embedder.url()],
     );
     put_document(&server.address, "notes", "search_ja.md", SEARCH_JA.as_bytes());
     wait_for_log_lines(&server, VECTORS_FILLED, 1);
@@ -464,11 +465,11 @@ fn search_degrades_to_bm25_when_the_embedding_server_cannot_be_reached() {
 /// 現れず、その待ちが落ちる(戻して確かめた)。
 #[test]
 fn the_server_fills_missing_vectors_after_a_write_without_a_request() {
-    require_embedding_server();
+    let embedder = FakeEmbedder::start();
     let dir = unique_dir("search-fill-write");
     let server = start_server_at_with_args(
         dir.clone(),
-        &["--embed", uniqnode::embed::DEFAULT_EMBEDDING_URL],
+        &["--embed", &embedder.url()],
     );
     // 起動直後の温めを見届けてから書く(書き込みの合図の側が埋めることを測るため)。
     wait_for_index_builds(&server, 1);

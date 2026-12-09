@@ -715,12 +715,9 @@ fn require_unshare() {
     }
 }
 
-/// 許す集合に overflowuid を入れた serve は理由を言って起動を断る(明示でも、uid を写さない user
-/// namespace で既定の euid が overflowuid になった場合でも)。uid を写さない namespace で集合を
-/// 明示した serve は、自分の接続の uid すら overflowuid に見えて起動時の自己試験に落ち、2 で
-/// 終わる(起きても全部の接続を 403 で断るだけなので)。写せない uid の接続が 403 になることは、
-/// 相手の uid を overflowuid に差し替えるテスト用の口で見る(別の uid の接続は root 無しには
-/// 作れない)。
+/// 許す集合に overflowuid を入れた serve は理由を言って起動を断る。写せない uid の接続が 403 になることは、
+/// 相手の uid を overflowuid に差し替えるテスト用の口で見る(別の uid の接続は root 無しには作れない)。
+/// uid を写さない user namespace の場合は、次のテストが見る。
 #[test]
 fn the_overflow_uid_refuses_to_start_and_an_unmapped_peer_gets_403() {
     let overflow = uniqnode::main_door::read_overflow_uid().expect("overflowuid");
@@ -729,6 +726,27 @@ fn the_overflow_uid_refuses_to_start_and_an_unmapped_peer_gets_403() {
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("overflowuid"), "{stderr}");
 
+    let flag = unique_dir("peer-uid-overflow");
+    std::fs::write(&flag, overflow.to_string()).expect("write the peer uid file");
+    let server = start(
+        "unmapped",
+        "127.0.0.1:0",
+        &[],
+        &[HOOKS_ON, (uniqnode::main_door::PEER_UID_FILE_ENV, flag.to_str().expect("utf-8"))],
+    );
+    let response = simple(&server.address, "GET", "/v1/status", b"");
+    assert_eq!(response.status, 403, "{}", body_text(&response));
+    assert!(body_text(&response).contains("overflowuid"), "{}", body_text(&response));
+    std::fs::remove_file(&flag).expect("remove the peer uid file");
+}
+
+/// uid を写さない user namespace の serve は、既定の euid が overflowuid になるので理由を言って起動を断る。
+/// 集合を明示しても、自分の接続の uid すら overflowuid に見えて起動時の自己試験に落ち、2 で終わる
+/// (起きても全部の接続を 403 で断るだけなので)。CI の runner のコンテナでは、docker の既定の seccomp が
+/// user namespace を作らせないので、`#[ignore]` にして vega で `cargo test -- --ignored` を付けて回す。
+#[test]
+#[ignore = "user namespace を作れる機械が要る (docker の既定の seccomp は作らせない)。vega で cargo test -- --ignored を付けて回す"]
+fn serve_in_a_user_namespace_without_a_uid_map_refuses_to_start() {
     require_unshare();
     let output = refused_serve_with(&["unshare", "--user"], "127.0.0.1:0", &[], &[]);
     let stderr = &output.stderr;
@@ -746,19 +764,6 @@ fn the_overflow_uid_refuses_to_start_and_an_unmapped_peer_gets_403() {
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("self-test") && stderr.contains("overflowuid"), "{stderr}");
     assert!(!output.stdout.contains("listening on"), "{}", output.stdout);
-
-    let flag = unique_dir("peer-uid-overflow");
-    std::fs::write(&flag, overflow.to_string()).expect("write the peer uid file");
-    let server = start(
-        "unmapped",
-        "127.0.0.1:0",
-        &[],
-        &[HOOKS_ON, (uniqnode::main_door::PEER_UID_FILE_ENV, flag.to_str().expect("utf-8"))],
-    );
-    let response = simple(&server.address, "GET", "/v1/status", b"");
-    assert_eq!(response.status, 403, "{}", body_text(&response));
-    assert!(body_text(&response).contains("overflowuid"), "{}", body_text(&response));
-    std::fs::remove_file(&flag).expect("remove the peer uid file");
 }
 
 // ---- A1: ブラウザの門 ----

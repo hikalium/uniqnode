@@ -122,7 +122,10 @@ ssh-daemon の CPU 使用を下げる直しを orion と crystal へデプロイ
 uniqnode の変更は、ブランチを push して main への PR を開き、ラベル `cq` を付けて入れる。main を進めるのは
 vega の Commit Queue(CQ、lamalium の `host ci-vega` の中で動く)だけで、CQ は PR をまとめて
 `.github/workflows/check.yml` の `cargo test --locked --no-fail-fast` を vega の runner で走らせ、通った
-まとめの先端へ main を fast-forward する。エージェントは uniqnode の main へ自分で push しない。手順は
+まとめの先端へ main を fast-forward する。エージェントは uniqnode の main へ自分で push しない。GitHub の
+ruleset 2 つがこれを強制する。`cq-only-updates-main` は main の更新を App `lamalium-cq` だけに許し、`linear` は
+main に入るコミットに `check` の成功を求め、線形の履歴と削除の禁止を課す。CQ が止まって直すときは、操作者が
+設定の画面で `cq-only-updates-main` を一時的に無効にする。手順は
 [docs/mop/COMMIT-QUEUE.md](#1df91ea3-07a5-422f-9c9d-83c9f9a7b8ae) にある。異なるモデルのレビューは、
 従来どおり統合の前に通す。
 

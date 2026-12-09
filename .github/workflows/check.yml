@@ -1,0 +1,36 @@
+# CQ のまとめの PR (head が cq-batch、cq-batch-next、cq-batch-next2 のどれか) の check。vega の lamalium の
+# `host ci-vega` が待たせる使い捨ての runner のコンテナ (ラベル uniqnode) で走る。CQ はこの workflow の run が
+# PASS した head の SHA へだけ main を進める (docs/mop/COMMIT-QUEUE.md。仕組みは lamalium の
+# docs/design/CQ-DEPLOY.md の「uniqnode の CQ」)。
+#
+# ほかの PR では job を飛ばす。CQ は各 PR 自身の check を読まず、まとめの check だけで main を進めるので、PR ごとの
+# check は runner を使うだけである。checkout は head の SHA を取る。既定はマージ用の別のコミットで、テストする
+# 木と CQ が main へ入れる木がずれるからである。
+#
+# CI で回すテストはほかのサービスに頼らない。実際の埋め込みモデルとリランカー、user namespace が要るテストは
+# `#[ignore]` で、vega で `cargo test -- --ignored` を付けて回す (docs/design/TESTING.md)。
+name: check
+on:
+  pull_request:
+permissions:
+  contents: read
+# CQ がまとめのブランチを作り直して新しいまとめの PR を作ると、同じブランチの古いまとめの検査を取り消して runner を空ける。
+concurrency:
+  group: check-${{ github.head_ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    if: ${{ (github.head_ref == 'cq-batch' || github.head_ref == 'cq-batch-next' || github.head_ref == 'cq-batch-next2') && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, vega, uniqnode]
+    timeout-minutes: 30
+    steps:
+      # この job を走らせた runner のイメージのタグ (lamalium の runner のイメージを使う)。
+      - name: runner のイメージ
+        run: echo "LAMALIUM_CI_IMAGE=${LAMALIUM_CI_IMAGE:-unknown}"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      # uniqnode は外部の crate を持たないので、依存の取得は要らない。
+      - name: cargo test
+        run: cargo test --locked --no-fail-fast

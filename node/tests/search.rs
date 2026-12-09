@@ -316,6 +316,7 @@ fn hybrid_says_when_bm25_matched_nothing_and_the_fusion_was_one_sided() {
     ));
     assert!(!matched.contains("BM25 matched no words"), "語が一致すれば片肺ではない: {matched}");
     assert!(!matched.contains("degraded"), "全チャンクぶん埋まっていれば劣化は無い: {matched}");
+    assert!(embedder.requests() > 0, "serve が偽の埋め込みサーバへ埋め込みを求めていない");
     drop(server);
     std::fs::remove_dir_all(&dir).expect("cleanup");
 }
@@ -525,6 +526,7 @@ fn the_server_fills_missing_vectors_after_a_write_without_a_request() {
         "検索が温めたベクトルの索引を使わず読み直した: {}",
         serve_log(&server)
     );
+    assert!(embedder.requests() > 0, "serve が偽の埋め込みサーバへ埋め込みを求めていない");
     drop(server);
     std::fs::remove_dir_all(&dir).expect("cleanup");
 }

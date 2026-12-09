@@ -602,7 +602,7 @@ fn answer(
 
 /// 127.0.0.1 の別ポートで待つ偽の埋め込みサーバ。llama-server の POST /v1/embeddings と同じ形の応答を
 /// 返し、ベクトルは入力の文字だけで決まる(同じ入力には必ず同じベクトルを返す)。serve と埋め込みサーバの
-/// やり取り(片方の経路だけで結果を作ったと応答が言うこと、書き込みの後に欠けたベクトルを補うこと)を、
+/// やり取り(片方の経路だけで結果を作ったことを応答に書くこと、書き込みの後に欠けたベクトルを補うこと)を、
 /// 実際の埋め込みモデルなしに CI で確かめるためのもので、順位の質は見ない(順位を見るテストは実際の
 /// サーバを要求し、`#[ignore]` にしてある。docs/design/TESTING.md)。応答ごとに接続を閉じる。
 pub struct FakeEmbedder {
@@ -635,7 +635,7 @@ impl FakeEmbedder {
         format!("http://{}/v1/embeddings", self.address)
     }
 
-    /// 答えた要求の数(serve が実際にこのサーバへ埋め込みを頼んだことの証)。
+    /// 答えた要求の件数。serve が実際にこのサーバへ埋め込みを求めたことを、テストが検証するのに使う。
     pub fn requests(&self) -> usize {
         *self.requests.lock().expect("lock")
     }

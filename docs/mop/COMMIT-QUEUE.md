@@ -18,8 +18,8 @@ uniqnode の main を進めるのは、vega の Commit Queue(CQ)だけである�
    名前は `A-Z a-z 0-9 . _ / -` だけを使う。
 2. 設計の変更・修正・実装は、README の「開発の作法」のとおり、異なる種類のモデルのレビューを統合の前に
    通す。
-3. 手元で `cargo test --no-fail-fast` を回す。workflow `check` は PR そのものでは走らず、CQ のまとめの PR
-   でだけ走るので、赤は手元で先に見つける。手元で落ちるテストがあれば、変更が原因でないかを確かめてから送る。
+3. 手元で `cargo test --no-fail-fast` を回す。workflow `check` の job は、PR そのものでは飛ばされ、CQ のまとめの PR
+   でだけ走るので、テストの失敗は手元で先に見つける。手元で落ちるテストがあれば、変更が原因でないかを確かめてから送る。
 4. ブランチを origin へ push し、main への PR を開いて、ラベル `cq` を付ける。ラベルが統合の依頼である。
    - CQ は `cq` の付いた PR を古い順にいくつかまとめ、main の上へ順にリベースしてブランチ `cq-batch`(先の
      まとめの検査が走っているあいだは `cq-batch-next` か `cq-batch-next2`)へ push し、そこからのまとめの PR の
@@ -27,7 +27,7 @@ uniqnode の main を進めるのは、vega の Commit Queue(CQ)だけである�
      を走らせる(.github/workflows/check.yml)。
    - `check` が通ると、CQ は main をまとめの先端へ fast-forward し、PR のブランチをまとめの中の最後の
      コミットへ進め(GitHub は PR を merged と表示する)、`cq` を外して main の SHA をコメントする。
-   - 入れられないとき(`check` の赤、main やほかの PR との衝突、merge commit など)は、CQ が `cq` を
+   - 入れられないとき(`check` の失敗、main やほかの PR との衝突、merge commit など)は、CQ が `cq` を
      外して `cq-failed` を付け、理由をコメントする。コメントと `check` のログを読み、ブランチを直して push し、
      `cq-failed` を外して `cq` を付け直す。
    - `cq` が付いているあいだは PR へ push しない。まとめが作り直しになる。main の上へのリベースは CQ が行う。

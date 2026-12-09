@@ -4,8 +4,8 @@
 # docs/design/CQ-DEPLOY.md の「uniqnode の CQ」)。
 #
 # ほかの PR では job を飛ばす。CQ は各 PR 自身の check を読まず、まとめの check だけで main を進めるので、PR ごとの
-# check は runner を使うだけである。checkout は head の SHA を取る。既定はマージ用の別のコミットで、テストする
-# 木と CQ が main へ入れる木がずれるからである。
+# check は runner を使うだけである。checkout は head の SHA を取る。既定のマージ用のコミットを取ると、テストする
+# ツリーと CQ が main へ入れるツリーがずれるからである。
 #
 # CI で回すテストはほかのサービスに頼らない。実際の埋め込みモデルとリランカー、user namespace が要るテストは
 # `#[ignore]` で、vega で `cargo test -- --ignored` を付けて回す (docs/design/TESTING.md)。

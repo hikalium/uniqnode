@@ -36,16 +36,16 @@ CI(.github/workflows/check.yml。vega の runner のコンテナで走る)で回
 保つことの確認、語句の重ならない質問と文書の組に意味検索が届くことの確認、検索 API を通して言い換えの
 質問を引くもの、リランカーが候補を並べ替えることの確認)で、`#[ignore]` を付けてある。
 user namespace を作るテスト(serve_in_a_user_namespace_without_a_uid_map_refuses_to_start)も、docker の
-既定の seccomp が user namespace を作らせないので `#[ignore]` である。`#[ignore]` は結果に ignored と
-数えて出るので、黙って飛ばすことには当たらない。モデルを替えたときや、それらに触れる変更では、vega で
+既定の seccomp が user namespace を作らせないので `#[ignore]` である。`#[ignore]` のテストは、実行結果に ignored として
+件数が出るので、黙って飛ばしたことにはならない。モデルを替えたときや、それらに触れる変更では、vega で
 `cargo test -- --ignored` を付けて回す。そのときは、実際に 1 本埋め込んで(または 1 組採点して)みて
 届かなければ、待ち受けるべきアドレスと llama-server の起動コマンドを示して落ちる。生存の判定を実際の
 埋め込みで行うのは、llama-server の GET /v1/models の capabilities が埋め込み対応の判定に使えないため
 でもある([docs/design/SEARCH.md](#19574e78-9bf5-4f87-a4c2-c4a10222c580))。
 
 serve と埋め込みサーバのやり取りだけを見るテスト 2 つ(hybrid で BM25 が一件も一致しなかったときに
-埋め込みの結果だけを使ったと応答が言うことの確認と、serve が書き込みの後に無いベクトルを裏で埋めて
-次の検索が被覆の欠落を言わなくなることの確認)は、テストの中で 127.0.0.1 に立てる偽の埋め込みサーバ
+埋め込みの結果だけを使ったことを応答に書くことの確認と、serve が書き込みの後に無いベクトルを裏で埋めて
+次の検索の応答が被覆の欠落を書かなくなることの確認)は、テストの中で 127.0.0.1 に立てる偽の埋め込みサーバ
 (node/tests/common/mod.rs の FakeEmbedder。同じ入力に必ず同じベクトルを返す)を指し、CI で走る。
 
 埋め込み層の残りは、サーバを要求しない純粋なテストの側にある。RRF の融合(固定した順位の列に

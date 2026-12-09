@@ -61,10 +61,10 @@
     第 30 版。第 29 版への Claude のレビューの中 2)。
   - 操作者の作業: F4 で vega に再インストールの sudo の 1 ブロック(今の本番の引数を全部残し、`--listen-feed`
     ほかを足す)と、wg1 の AllowedIPs の確認。crystal 側の送り手と外向きの nft は lamalium 側が用意する。
-  - 止まる間: F4 の再インストールの間、serve の起こし直しと索引の温め(本番の規模で 10 秒ほど)だけ、主の口・
+  - 止まる間: F4 の再インストールの間、serve の起こし直しと索引の事前構築(本番の規模で 10 秒ほど)だけ、主の口・
     読み口・viewer が止まる。運用に入った後は、毎時の公開のたびに変わった文書の数だけの fsync と索引の作り直し
     (約 10 秒)の間、検索が待つ(「ロックの長さ」)。待つのは serve のプロセスの中のストアの `Mutex`
-    (api.rs の `ApiContext.store`。公開の 1〜8 が持ち、索引の温めの `warm_search_index` もそれを取ったまま
+    (api.rs の `ApiContext.store`。公開の 1〜8 が持ち、索引の事前構築の `warm_search_index` もそれを取ったまま
     検索索引を作り直す)と、検索索引の置き場の `Mutex`(`ApiContext.search`)である。ディスクの上のストアの
     ロック(他のプロセスとの排他)は serve が開いている間ずっと持っているもので、検索の待ちとは関わらない
     (APPEND_FAILURE 第 21 版への Codex と Claude のレビューの Claude 低)。
@@ -102,7 +102,7 @@
   (compare-and-swap)も無い。
 - 検索の見え方は、ストアのロックを取った瞬間の ref の表で決まる(索引の世代は `collections/`
   の ref の束縛)。1 つの serve の中では、1 回のロックの中で書いた複数の ref の途中の状態は、
-  検索にも索引の温めにも見えない。
+  検索にも索引の事前構築にも見えない。
 - set_ref は target のオブジェクト 1 つが在ることしか見ない。gc は封印済みの pack を単位に
   回収するので、doc_rev は残ってチャンクだけが消える、ということが起こりうる。
 - reflog と pack の追記(store.rs の `append_record`)は、今は書きかけや sync の失敗の後に巻き
@@ -142,7 +142,7 @@ name, state)`)に置く。見えないのは次のどれかに当たるもので
   束縛(`Generation::bindings_of`、search.rs の 345〜358 行付近)。束縛には、見える ref に加えて、
   管理下の各 c の `feeds/<c>/pending` と `feeds/<c>/published` の target を含める。したがって
   「pending だけが変わる失敗」でも、「retire で published が消え、他の署名者の文書が見えるように
-  なる」でも、`collections/` の ref が変わらないまま世代が変わり、温まった索引とベクトルが作り
+  なる」でも、`collections/` の ref が変わらないまま世代が変わり、作り終えた索引とベクトルが作り
   直される。ストアの変更のたびに捨てる必要は無い(束縛が変わったときだけ)。
 - 文書の読み出しと全文(`full`)、`GET /v1/objects/{id}` と出典(citation)の、出所の
   コレクションを引く道(読み口の `screen` を含む)。出所の引き当ては、チャンクが属する全ての出所の
@@ -393,7 +393,7 @@ serve はストアのロックを 1 回取り、その中で次を順に行う�
 8. `feeds/<c>/published` を manifest に張り(今の target と同じなら書かない)、
    `feeds/<c>/allow_shrink` が在れば tombstone し、最後に `feeds/<c>/pending` を tombstone する。ここで初めて「前回送った名前の一覧」が新しくなり
    (規律 2)、c が再び見える。
-9. ロックを放してから索引の温めに合図する。
+9. ロックを放してから索引の事前構築に合図する。
 
 応答: `200 {"commit":…,"manifest":…,"bound":N,"deleted":N,"unchanged":N,"deleted_names":[…]}`。
 
@@ -524,7 +524,7 @@ POST /v1/feeds/lamalium/runs/<C>/commit {base, documents}
 ## `DELETE /v1/collections/{c}/documents/{name}`
 
 主の口(127.0.0.1:7440)に足す。`collections/<c>/<name>` を tombstone し、200 `{name, seq}`
-(無ければ 404)。索引の温めに合図する。管理下でないコレクションの文書を名前で消すための
+(無ければ 404)。索引の事前構築に合図する。管理下でないコレクションの文書を名前で消すための
 もので、今の `PUT /v1/refs/… {"target":null}` と同じ効果を文書の名前で打てる形にしたもので
 ある。管理下のコレクションには 409 を返し、代わりに `POST /v1/feeds/{c}/edit` を使うよう
 本文で言う。書き口には出さない。
@@ -585,7 +585,7 @@ F2 の完了条件(テストで固定する):
 - 縮みの歯止め: 正味の減りが条件を満たすと 422 で消える名前の一覧が返る。同じ base への
   allow-shrink の後は、別のコミットの run でも消える名前が承認の names の部分集合なら通り、
   同じ数でも別の名前が消えるなら 422 のまま。公開が成功すると承認は消える。
-- 温まった BM25 とベクトルの索引で、`collections/` の ref を変えずに (1) pending を張る、(2) pending
+- 作り終えた BM25 とベクトルの索引で、`collections/` の ref を変えずに (1) pending を張る、(2) pending
   を消す、(3) retire する、の各々の後の検索が、見える ref の判定どおりの結果を返す(世代が変わって
   作り直される)。他の署名者の文書は管理下の間は出ず、retire の後に出る。
 - 隠れている c について、c を指定した検索・文書の読み出し・`GET /v1/objects/{id}` と出典・読み口の

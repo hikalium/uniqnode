@@ -193,8 +193,8 @@ pub const NFT_RULES_NAME: &str = "agent-door.nft";
 /// 起こした後の確認で待つ上限(serve と viewer の /v1/status が揃うまで、読み口が答えるまで)。
 /// 読み口は wg1 のような後から上がるインターフェースのアドレスに束縛されることがあり、
 /// serve は bind に失敗しても主の口を殺さず再試行するので、その分をここで待つ。上限は安全の
-/// 網で、条件が立った瞬間に進む(should/0104)。起動直後の serve は索引を裏で温め、その間
-/// ストアのロックを持つので /v1/status も待たされる(本番 55,452 オブジェクトで冷えた初回が
+/// 網で、条件が立った瞬間に進む(should/0104)。起動直後の serve は索引を裏で前もって作り、その間
+/// ストアのロックを持つので /v1/status も待たされる(本番 55,452 オブジェクトで索引が無い状態の初回が
 /// 22 秒。docs/design/SEARCH.md の索引の構築のセクション)。30 秒ではその余裕が無いので 90 秒。
 pub const WAIT_BOUND: Duration = Duration::from_secs(90);
 
@@ -1666,7 +1666,7 @@ fn verify_agent_writable(agent_listen: &str, writable: &[String]) -> Result<Stri
 
 /// 読み口の読める集合(`--agent-collections`)を、本番のデータに触らずに確かめる。集合に
 /// 無い名前を collection に指した検索が、門の 403 の文言で断られること。読むだけの確認で、
-/// 何も書かない(許した側のコレクションを引かないのは、本番の索引の温めを確認のために
+/// 何も書かない(許した側のコレクションを引かないのは、本番の索引の事前構築を確認のために
 /// 走らせないため。集合が効いていることは「外を指すと断られる」だけで見える)。
 /// 返り値は報告の右側。
 fn verify_agent_collections(agent_listen: &str, readable: &[String]) -> Result<String, String> {

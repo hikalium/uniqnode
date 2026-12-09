@@ -25,13 +25,13 @@ pub struct ApiContext {
     /// 世代はオブジェクト数に加えて署名者ごとの最終 seq も見る(ref の張り替えだけの
     /// 変化でも旧版のチャンクを見えから外すため。node/src/search.rs)。
     pub search: Mutex<Option<crate::search::SearchIndex>>,
-    /// 検索索引を要求より先に温める裏のスレッドへの合図(serve でだけ Some。温めの本体は
+    /// 検索索引を要求より先に作る裏のスレッドへの合図(serve でだけ Some。事前構築の本体は
     /// start_index_warmer)。書き込みの口はどれも、書き終えたら nudge_index_warmer を呼ぶ。
     /// None なら合図は捨てられ、索引は従来どおり次の要求が作る(ストアを直接開く mcp)。
     pub search_warmer: Option<IndexWarmer>,
     /// 埋め込みの装備(serve の --embed が与えられたときだけ Some。node/src/embed.rs)。
     /// 無ければ検索は BM25 だけで答える。search_warmer もあれば、検索索引に続けてベクトルの
-    /// 索引も温め(warm_vector_index)、その後に無いベクトルを裏で埋める(start_vector_filler)。
+    /// 索引も前もって作り(warm_vector_index)、その後に無いベクトルを裏で埋める(start_vector_filler)。
     pub embedding: Option<crate::embed::EmbeddingService>,
     /// 順位を取り直すリランカー(serve の --rerank が与えられたときだけ Some。
     /// node/src/rerank.rs)。無ければ融合の順位のまま答える。
@@ -740,13 +740,13 @@ pub fn parse_search_request(value: &c1::Value) -> Result<SearchRequest, String> 
 }
 
 /// 検索索引を最新にして貸す。索引は導出データのキャッシュで、referrers と同じく世代が
-/// ずれたら作り直す(検索・全文取得・温めが共用する唯一の入口。should/0135)。作り直しは
+/// ずれたら作り直す(検索・全文取得・事前構築が共用する唯一の入口。should/0135)。作り直しは
 /// キャッシュのロックの中で行うので、作り直しの最中に来た検索は古い索引で答えず、終わる
 /// のを待つ(入れた直後に引けないことを黙って起こさない。must/0022)。同時に 2 本の
 /// 作り直しが走ることも無い。store のロックは呼び手が持つ(構築のあいだ持ち続ける。
-/// 温めの側も同じ形で、ロックを持つ時間は構築そのものの時間である)。
+/// 事前構築の側も同じ形で、ロックを持つ時間は構築そのものの時間である)。
 ///
-/// 作り直した事実は 1 行残す(いつ・何ミリ秒・何チャンク。温めが要求なしに働いた証拠
+/// 作り直した事実は 1 行残す(いつ・何ミリ秒・何チャンク。事前構築が要求なしに働いた証拠
 /// でもある。node/tests/search.rs の the_index_is_warmed_without_a_request)。
 fn with_current_index<T>(
     context: &ApiContext,
@@ -767,7 +767,7 @@ fn with_current_index<T>(
     Ok(use_index(cache.as_ref().expect("built just above")))
 }
 
-/// 索引の温め(SEARCH (uuid:19574e78-9bf5-4f87-a4c2-c4a10222c580) の「索引の構築と世代」)
+/// 索引の事前構築(SEARCH (uuid:19574e78-9bf5-4f87-a4c2-c4a10222c580) の「索引の構築と世代」)
 /// への合図の口。serve が ApiContext に持ち、書き込みの口が nudge を呼ぶ。受け手の
 /// スレッドは start_index_warmer が起こす。
 pub struct IndexWarmer {
@@ -798,7 +798,7 @@ impl IndexWarmer {
     }
 }
 
-/// 書き込みの口が、書き終えてから呼ぶ(ストアのロックは放してから)。温めの合図の有無は
+/// 書き込みの口が、書き終えてから呼ぶ(ストアのロックは放してから)。事前構築の合図の有無は
 /// ここ 1 箇所で判断する。
 fn nudge_index_warmer(context: &ApiContext) {
     if let Some(warmer) = &context.search_warmer {
@@ -813,18 +813,18 @@ fn nudge_index_warmer(context: &ApiContext) {
 /// with_current_index が自分で作り直すので、正しさはこの長さに依らない。
 pub const INDEX_WARM_QUIET: std::time::Duration = std::time::Duration::from_millis(1000);
 
-/// 索引を要求より先に温める裏のスレッドを起こす。serve が ApiContext を組んだ直後に
+/// 索引を要求より先に作る裏のスレッドを起こす。serve が ApiContext を組んだ直後に
 /// 1 度呼ぶ(束縛より前でも後でもよい。束縛を遅らせない)。
 ///
-/// スレッドはまず起動直後の温めを 1 回行い、以後は書き込みの合図を待っては作り直す。
+/// スレッドはまず起動直後の事前構築を 1 回行い、以後は書き込みの合図を待っては作り直す。
 /// 判断は with_current_index の 1 箇所で(古くなければ何もしない)、ここは呼ぶだけで
 /// ある。作り直しの最中に届いた合図は次の 1 回にまとまる(走っているものが古ければ
-/// 終わってからもう 1 回)。実測(2026-09-06、55,452 オブジェクト)では冷えた初回の
-/// 検索が 22.46 秒、温まれば 0.3〜0.7 秒である。
+/// 終わってからもう 1 回)。実測(2026-09-06、55,452 オブジェクト)では索引が無い状態の初回の
+/// 検索が 22.46 秒、索引ができていれば 0.3〜0.7 秒である。
 ///
-/// 埋め込みを装備していれば、検索索引に続けてベクトルの索引も温める(warm_vector_index)。
-/// 合成の 25,000 チャンク・1024 次元(キャッシュ 100MB)で、冷えた初回の融合検索が
-/// 2.2 秒、温まれば 6 ms である(2026-09-30)。温め終えてから補完へ合図する。
+/// 埋め込みを装備していれば、検索索引に続けてベクトルの索引も前もって作る(warm_vector_index)。
+/// 合成の 25,000 チャンク・1024 次元(キャッシュ 100MB)で、索引が無い状態の初回の融合検索が
+/// 2.2 秒、索引ができていれば 6 ms である(2026-09-30)。作り終えてから補完へ合図する。
 pub fn start_index_warmer(context: Arc<ApiContext>) {
     let receiver = context
         .search_warmer
@@ -832,7 +832,7 @@ pub fn start_index_warmer(context: Arc<ApiContext>) {
         .and_then(|warmer| warmer.receiver.lock().expect("lock").take());
     let Some(receiver) = receiver else {
         // 合図の口が無い(組み立て側の誤り)か、既に起こしてある。黙って何もしないと
-        // 「温まらない」が観測されるまで分からないので、記録に残す(must/0022)。
+        // 「前もって作られない」が観測されるまで分からないので、記録に残す(must/0022)。
         crate::log_line!(
             "uniqnode: search: cannot start the index warm-up (ApiContext has no signal channel, or it is already running)"
         );
@@ -862,7 +862,7 @@ pub fn start_index_warmer(context: Arc<ApiContext>) {
     });
 }
 
-/// 温め 1 回。ストアのロックを取り、索引が古ければ作り直す(判断と記録は
+/// 事前構築 1 回。ストアのロックを取り、索引が古ければ作り直す(判断と記録は
 /// with_current_index)。作れなければ理由を残して次の合図を待つ(次の検索が同じ失敗を
 /// 呼び手に返す)。
 fn warm_search_index(context: &ApiContext) {
@@ -872,7 +872,7 @@ fn warm_search_index(context: &ApiContext) {
     }
 }
 
-/// ベクトルの索引の温め 1 回(埋め込みを装備していなければ何もしない)。検索索引の温めに
+/// ベクトルの索引の事前構築 1 回(埋め込みを装備していなければ何もしない)。検索索引の事前構築に
 /// 続けて同じスレッドで行い、終えてから補完へ合図する(補完の走査とストアのロックを
 /// 取り合わない)。判断と記録は with_current_vectors の 1 箇所で、ここは呼ぶだけである。
 ///
@@ -903,9 +903,9 @@ fn warm_vector_index(context: &ApiContext) {
     }
 }
 
-/// ベクトルの索引が古ければ作り直す(判断と記録はここ 1 箇所。検索と温めの両方が通る。
+/// ベクトルの索引が古ければ作り直す(判断と記録はここ 1 箇所。検索と事前構築の両方が通る。
 /// should/0135)。ロックの順はストア → 索引の置き場で、呼び手はどちらも取ってから呼ぶ。
-/// cache は呼び手がストアのロックの外で先に読んだもの(温め)で、None ならここで読む
+/// cache は呼び手がストアのロックの外で先に読んだもの(事前構築)で、None ならここで読む
 /// (検索)。started は記録の時間の起点で、先に読んだぶんを含める。作り直すたびに
 /// 「vector index loaded in <ms> ms (<embedded>/<chunks> vectors)」の 1 行を残す。
 /// 作れなければ置き場を空にして理由を返す(古い索引で答えない)。
@@ -942,18 +942,18 @@ fn with_current_vectors(
 }
 
 /// 無いベクトルを裏で埋めるスレッドを起こし、その合図の口を返す(埋め込みを装備して
-/// いなければ None で、合図は捨てられる)。契機は索引の温めと同じ 1 本の合図で、温めの
-/// スレッドが温め終えるたびに送る(いつ埋めるかの判断は温めの側の 1 箇所。should/0135)。
-/// 別のスレッドにするのは、補完が分単位かかりうるからである: 温めのスレッドで続けて
-/// 行うと、その間の書き込みの温めが補完の終わりまで待たされる。
+/// いなければ None で、合図は捨てられる)。契機は索引の事前構築と同じ 1 本の合図で、事前構築の
+/// スレッドが作り終えるたびに送る(いつ埋めるかの判断は事前構築の側の 1 箇所。should/0135)。
+/// 別のスレッドにするのは、補完が分単位かかりうるからである: 事前構築のスレッドで続けて
+/// 行うと、その間の書き込みの後の事前構築が補完の終わりまで待たされる。
 ///
 /// 同時に 2 本走ることは無い(受け手は 1 本)。走っている間に届いた合図は残り、終わって
 /// からもう 1 回走る。始める前に溜まった合図は 1 回にまとめる。
 ///
-/// 検索はこれを待たない(索引の温めと違う点。SEARCH の「索引の構築と世代」): 穴が
+/// 検索はこれを待たない(索引の事前構築と違う点。SEARCH の「索引の構築と世代」): 穴が
 /// あっても BM25 で答えられ、応答の degraded が穴を言う。埋め終わってキャッシュファイルが
 /// 伸びれば、ベクトルの索引は見かけのずれで古くなる(EmbeddingService::index_is_current)。
-/// 埋めたものがあれば、補完のスレッドが続けて温め直す(fill_missing_vectors)。
+/// 埋めたものがあれば、補完のスレッドが続けて作り直す(fill_missing_vectors)。
 fn start_vector_filler(context: Arc<ApiContext>) -> Option<std::sync::mpsc::Sender<()>> {
     context.embedding.as_ref()?;
     let (sender, receiver) = std::sync::mpsc::channel::<()>();
@@ -967,7 +967,7 @@ fn start_vector_filler(context: Arc<ApiContext>) -> Option<std::sync::mpsc::Send
     Some(sender)
 }
 
-/// 温めの後に呼ぶ。合図は溜まるだけで、ここでは何も待たない。
+/// 事前構築の後に呼ぶ。合図は溜まるだけで、ここでは何も待たない。
 fn nudge_vector_filler(filler: &Option<std::sync::mpsc::Sender<()>>) {
     let Some(filler) = filler else { return };
     // 受け手が居ないのは補完のスレッドが死んだときだけ(panic)。黙って飲まない(must/0022)。
@@ -999,9 +999,9 @@ fn fill_missing_vectors(context: &ApiContext, last_refusal: &mut Option<String>)
                     report.already_cached + report.embedded,
                     report.distinct_chunks
                 );
-                // 足したぶんでキャッシュの見かけが変わり、温めたベクトルの索引は古く
-                // なった。次の融合検索に読み直しを払わせず、ここで温め直す(温めのスレッドが
-                // 同時に温めていても、判断は with_current_vectors の 1 箇所で、置き場の
+                // 足したぶんでキャッシュの見かけが変わり、前もって作ったベクトルの索引は古く
+                // なった。次の融合検索に読み直しを払わせず、ここで作り直す(事前構築のスレッドが
+                // 同時に作っていても、判断は with_current_vectors の 1 箇所で、置き場の
                 // ロックが 2 本目を何もしない形にする)。
                 warm_vector_index(context);
             }
@@ -1058,8 +1058,8 @@ pub fn run_search(
     };
 
     let store = context.store.lock().expect("lock");
-    // ベクトルの索引も BM25 の索引と同じ遅延キャッシュで持つ(serve では温めが先に
-    // 作っておくので、ここで作るのは温めより先に来た要求か、ストアを直接開く mcp)。
+    // ベクトルの索引も BM25 の索引と同じ遅延キャッシュで持つ(serve では事前構築が先に
+    // 作っておくので、ここで作るのは事前構築より先に来た要求か、ストアを直接開く mcp)。
     // 読むのはキャッシュ
     // ファイルだけなので、検索要求が模型の計算を待つことはない(コーパスの埋め込みは
     // 裏の補完(start_vector_filler)と CLI の uniqnode embed の仕事で、検索はそれを
@@ -2416,7 +2416,7 @@ fn handle_with_path_argument(context: &ApiContext, request: &Request) -> Respons
     }
 
     // グラフ層(docs/design/GRAPH.md)。判断はすべて crate::graph にあり、ここは HTTP の
-    // 被せ物である。書き込みで索引の温めに合図を送らないのは、graph/ の ref も新しい
+    // 被せ物である。書き込みで索引の事前構築に合図を送らないのは、graph/ の ref も新しい
     // オブジェクトも検索索引の世代(collections/ 配下の ref の束縛)を動かさないためで、
     // 送ると 1 巡ごとに本番規模の作り直しを起こしてしまう。
     if let Some(rest) = path.strip_prefix("/v1/graphs/") {
@@ -2613,7 +2613,7 @@ pub fn put_document(
         Err(e) => return store_error_response(e),
     };
     drop(store);
-    // 書き終えたら索引を温める(node/tests/search.rs の
+    // 書き終えたら索引を前もって作る(node/tests/search.rs の
     // a_write_warms_the_index_before_the_next_search が、PUT の後に要求なしで作り直しの
     // 記録が増えることで見張る)。
     nudge_index_warmer(context);
@@ -2694,7 +2694,7 @@ fn handle_graph_node(
             };
             let mut store = store.lock().expect("lock");
             match crate::graph::put_node(&mut store, graph, node, &attrs) {
-                // 索引の温めには合図を送らない(graph/ の ref は見えを動かさない)。
+                // 索引の事前構築には合図を送らない(graph/ の ref は見えを動かさない)。
                 Ok(outcome) => Response::json(
                     if outcome.updated { 200 } else { 200 },
                     json_object(put_entries(graph, node, &outcome)),

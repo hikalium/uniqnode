@@ -2331,7 +2331,7 @@ fn run(command: &str, dir: &str, rest: &[String]) -> Result<(), StoreError> {
                     });
                 uniqnode::agent_door::open(agent_address, door);
             }
-            // 索引は要求を待たずに裏で温める(起動直後と、書き込みの後。api.rs の
+            // 索引は要求を待たずに裏で前もって作る(起動直後と、書き込みの後。api.rs の
             // start_index_warmer)。束縛はもう済んでいるので、これが listening on を遅らせる
             // ことは無い。
             uniqnode::api::start_index_warmer(context.clone());

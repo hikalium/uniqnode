@@ -17,11 +17,11 @@ structure PerformanceChange where
   primaryFromLiveSystem : Bool
   /-- その測定の散らばりが、追っている効果より広いか。 -/
   spreadWiderThanEffect : Bool
-  /-- 利用者にとって冷えた状態を模しているか。 -/
+  /-- 利用者が最初に使うときの、キャッシュの無い状態を模しているか。 -/
   modelsColdSituation : Bool
-  /-- 標本の間隔を空けて、測定でも冷えた状態にしたか。 -/
+  /-- 標本の間隔を空けて、測定でもキャッシュの無い状態にしたか。 -/
   samplesSpacedCold : Bool
-  /-- 数値がどちらの状態 (温かい、冷えた) のものかを書いたか。 -/
+  /-- 数値がどちらの状態 (キャッシュが効いた状態、キャッシュの無い状態) のものかを書いたか。 -/
   regimeStated : Bool
   /-- 主張がどの測定に基づくかを書いたか。 -/
   measurementNamed : Bool
@@ -38,7 +38,7 @@ def AttributedFirst (c : PerformanceChange) : Prop :=
 def ContentionControlled (c : PerformanceChange) : Prop :=
   c.primaryFromLiveSystem = true -> c.spreadWiderThanEffect = false
 
-/-- キャッシュの温まりを制御する。冷えた状態を模すなら標本を空け、どの状態の数値かを書く。 -/
+/-- キャッシュの状態を制御する。キャッシュの無い状態を模すなら標本を空け、どの状態の数値かを書く。 -/
 def CacheWarmthControlled (c : PerformanceChange) : Prop :=
   (c.modelsColdSituation = true -> c.samplesSpacedCold = true) /\ c.regimeStated = true
 
@@ -73,7 +73,7 @@ theorem noisy_live_probe_as_primary_fails :
   have e : true = false := (h (And.intro rfl rfl)).2.1 rfl
   cases e
 
-/-- 冷えた状態を模すのに、続けて再読み込みして温かい数値を取った変更は、要求を満たさない。 -/
+/-- キャッシュの無い状態を模すのに、続けて再読み込みしてキャッシュが効いた数値を取った変更は、要求を満たさない。 -/
 theorem warm_samples_for_cold_situation_fails :
     Not (Complies { isPerformanceWork := true, inHarnessViewerOrHostTooling := true,
                     costAttributedBeforeFix := true,
@@ -84,7 +84,7 @@ theorem warm_samples_for_cold_situation_fails :
   have e : false = true := (h (And.intro rfl rfl)).2.2.1.1 rfl
   cases e
 
-/-- 要求を満たす例。strace で項目ごとの stat に帰属させ、隔離した経路で冷えた状態を測った変更。 -/
+/-- 要求を満たす例。strace で項目ごとの stat に帰属させ、隔離した経路でキャッシュの無い状態を測った変更。 -/
 theorem strace_attributed_change_complies :
     Complies { isPerformanceWork := true, inHarnessViewerOrHostTooling := true,
                costAttributedBeforeFix := true,

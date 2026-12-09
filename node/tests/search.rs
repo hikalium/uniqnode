@@ -425,9 +425,9 @@ fn search_degrades_to_bm25_when_the_embedding_server_cannot_be_reached() {
     assert!(line.contains("127.0.0.1:1"), "どのサーバに届かなかったかを言うべき: {line}");
     assert!(line.contains("degrades to BM25"), "検索がどうなるかを言うべき: {line}");
     // 同じ理由が続くあいだは繰り返さない: もう 1 文書書いて補完がもう 1 回失敗しても、
-    // 行は 1 本のまま。補完が走ったことは温めの記録がもう 1 本増えたことで知り(起動直後の
-    // 温めと最初の PUT のどちらが先かで本数が変わるので、増分で数える)、失敗は接続拒否
-    // なので温めの直後に即座に決まる。短い猶予の後に数える(負の確認なので、記録を待つ
+    // 行は 1 本のまま。補完が走ったことは事前構築の記録がもう 1 本増えたことで知り(起動直後の
+    // 事前構築と最初の PUT のどちらが先かで本数が変わるので、増分で数える)、失敗は接続拒否
+    // なので事前構築の直後に即座に決まる。短い猶予の後に数える(負の確認なので、記録を待つ
     // 形にはできない)。
     //
     // 欠陥を戻すとどこで落ちるか(should/0137): api.rs の fill_missing_vectors の
@@ -456,13 +456,13 @@ fn search_degrades_to_bm25_when_the_embedding_server_cannot_be_reached() {
 /// 欠陥を戻すとどこで落ちるか(should/0137): api.rs の start_index_warmer から
 /// start_vector_filler の呼び出しを消す(補完が一切起きない)と、記録が 0 本のままで
 /// wait_for_log_lines が落ちる。書き込みの後の nudge_vector_filler だけを消した場合は、
-/// 起動直後の温めを待ってから書くので、その温めに続く補完は空のストアを見ており、
+/// 起動直後の事前構築を待ってから書くので、その事前構築に続く補完は空のストアを見ており、
 /// 書いたぶんを埋めるものが無くなって同じ所で落ちる(起動直後の補完の走査がまだ終わって
-/// いない隙に PUT が滑り込むと通ってしまうが、走査は温めの記録の直後の数ミリ秒であり、
+/// いない隙に PUT が滑り込むと通ってしまうが、走査は事前構築の記録の直後の数ミリ秒であり、
 /// 消した欠陥を毎回は隠せない)。埋めてもファイルに追記しない(cache.extend を飛ばす)と、
 /// 記録はあっても次の検索が「ベクトルは 0/n」と言って最後の段で落ちる。index_is_current
 /// がキャッシュの見かけを見なくなると、同じく古い索引のままで落ちる。fill_missing_vectors
-/// の後の warm_vector_index(補完の後の温め直し)を消すと、「(<n>/<n> vectors)」の記録が
+/// の後の warm_vector_index(補完の後の作り直し)を消すと、「(<n>/<n> vectors)」の記録が
 /// 現れず、その待ちが落ちる(戻して確かめた)。
 #[test]
 fn the_server_fills_missing_vectors_after_a_write_without_a_request() {
@@ -472,10 +472,10 @@ fn the_server_fills_missing_vectors_after_a_write_without_a_request() {
         dir.clone(),
         &["--embed", &embedder.url()],
     );
-    // 起動直後の温めを見届けてから書く(書き込みの合図の側が埋めることを測るため)。
+    // 起動直後の事前構築を見届けてから書く(書き込みの合図の側が埋めることを測るため)。
     wait_for_index_builds(&server, 1);
     put_document(&server.address, "notes", "search_ja.md", SEARCH_JA.as_bytes());
-    // 検索を打たずに待つ。書き込みの合図 → 温め → 補完の順に裏で進む。
+    // 検索を打たずに待つ。書き込みの合図 → 事前構築 → 補完の順に裏で進む。
     wait_for_log_lines(&server, VECTORS_FILLED, 1);
     let logged = serve_log(&server);
     let line = logged.lines().find(|line| line.contains(VECTORS_FILLED)).expect("補完の記録");
@@ -491,21 +491,21 @@ fn the_server_fills_missing_vectors_after_a_write_without_a_request() {
     assert_eq!(fraction, format!("{count}/{count}"), "{line}");
     assert_eq!(tail, "", "{line}");
 
-    // 埋めたものがあれば、補完のスレッドがベクトルの索引を続けて温め直す。全チャンクぶんの
+    // 埋めたものがあれば、補完のスレッドがベクトルの索引を続けて作り直す。全チャンクぶんの
     // ベクトルを持つ索引の記録が残り、次の融合検索はそれを使う(読み直しの記録が増えない)。
     let full = format!("({count}/{count} vectors)");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !serve_log(&server).lines().any(|l| l.contains(VECTORS_LOADED) && l.ends_with(&full)) {
         assert!(
             std::time::Instant::now() < deadline,
-            "補完の後にベクトルの索引を温め直していない({full} の記録が無い): {}",
+            "補完の後にベクトルの索引を作り直していない({full} の記録が無い): {}",
             serve_log(&server)
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let loads_before = log_lines_with(&server, VECTORS_LOADED);
 
-    // 次の融合検索は温めた索引と伸びたキャッシュで答え、劣化を何も言わない。
+    // 次の融合検索は前もって作った索引と伸びたキャッシュで答え、劣化を何も言わない。
     let body = body_text(&search(
         &server.address,
         "{\"query\":\"世代の整合\",\"top_k\":10,\"method\":\"hybrid\"}",
@@ -523,7 +523,7 @@ fn the_server_fills_missing_vectors_after_a_write_without_a_request() {
     assert_eq!(
         log_lines_with(&server, VECTORS_LOADED),
         loads_before,
-        "検索が温めたベクトルの索引を使わず読み直した: {}",
+        "検索が前もって作ったベクトルの索引を使わず読み直した: {}",
         serve_log(&server)
     );
     assert!(embedder.requests() > 0, "serve が偽の埋め込みサーバへ埋め込みを求めていない");
@@ -531,20 +531,20 @@ fn the_server_fills_missing_vectors_after_a_write_without_a_request() {
     std::fs::remove_dir_all(&dir).expect("cleanup");
 }
 
-/// 起動直後の温めは、検索索引に続けてベクトルの索引も作る(SEARCH
+/// 起動直後の事前構築は、検索索引に続けてベクトルの索引も作る(SEARCH
 /// (uuid:19574e78-9bf5-4f87-a4c2-c4a10222c580) の「索引の構築と世代」)。要求を 1 つも
 /// 打たずに「vector index loaded in <ms> ms (<embedded>/<chunks> vectors)」の記録が残り、
 /// 初回の融合検索はそれを使う(読み直しの記録が増えない)。
 ///
 /// 埋め込みサーバは要求しない。読み込むのはキャッシュファイルだけなので、届かない相手を
 /// 指し、ベクトルは試験が自分で 1 本だけ書く(1/<n> の 1 が、書いたものを読んだ証拠になる。
-/// 0 は空のキャッシュでも出る値なので使わない)。書いたベクトルが起動直後の温めで読まれる
+/// 0 は空のキャッシュでも出る値なので使わない)。書いたベクトルが起動直後の事前構築で読まれる
 /// ことを見るため、書いてから serve を起こし直す(ログは同じデータディレクトリに残るので、
 /// 記録は起こし直す前の本数からの増分で数える)。
 ///
 /// 欠陥を戻すとどこで落ちるか(should/0137): api.rs の start_index_warmer から
 /// warm_vector_index の呼び出しを 2 か所とも消すと、要求が無いので記録が増えず
-/// wait_for_log_lines が落ちる(戻して確かめた)。温めが索引を置き場に入れずに捨てると、
+/// wait_for_log_lines が落ちる(戻して確かめた)。事前構築が索引を置き場に入れずに捨てると、
 /// 初回の融合検索が自分で読み直して記録がもう 1 本増え、最後の段で落ちる(同じく確かめた)。
 #[test]
 fn the_vector_index_is_warmed_before_the_first_hybrid_search() {
@@ -580,7 +580,7 @@ fn the_vector_index_is_warmed_before_the_first_hybrid_search() {
     wait_for_log_lines(&server, VECTORS_LOADED, loads_before + 1);
     let logged = serve_log(&server);
     // 起こし直した serve の検索索引の記録から、見えのチャンク数を読む。
-    let built = logged.lines().filter(|l| l.contains(INDEX_BUILT)).nth(builds_before).expect("温め");
+    let built = logged.lines().filter(|l| l.contains(INDEX_BUILT)).nth(builds_before).expect("事前構築");
     let chunks = built.split(" ms (").nth(1).expect("<ms> ms (").trim_end_matches(" chunks)");
     let line = logged.lines().filter(|l| l.contains(VECTORS_LOADED)).nth(loads_before).expect("記録");
     let rest = line.split(VECTORS_LOADED).nth(1).expect("行の残り");
@@ -590,7 +590,7 @@ fn the_vector_index_is_warmed_before_the_first_hybrid_search() {
     assert_eq!(fraction, format!("1/{chunks} vectors)"), "書いた 1 本を読んでいない: {line}");
 
     // 初回の融合検索。問いの埋め込みは届かないので BM25 に劣化して答えるが、ベクトルの
-    // 索引は要求の方式が bm25 でない限り作られる経路を通る。温めたものを使えば記録は増えない。
+    // 索引は要求の方式が bm25 でない限り作られる経路を通る。前もって作ったものを使えば記録は増えない。
     let body = body_text(&search(
         &server.address,
         "{\"query\":\"世代の整合\",\"method\":\"hybrid\"}",
@@ -599,7 +599,7 @@ fn the_vector_index_is_warmed_before_the_first_hybrid_search() {
     assert_eq!(
         log_lines_with(&server, VECTORS_LOADED),
         loads_before + 1,
-        "初回の融合検索が温めたベクトルの索引を使わず読み直した: {}",
+        "初回の融合検索が前もって作ったベクトルの索引を使わず読み直した: {}",
         serve_log(&server)
     );
     drop(server);
@@ -633,13 +633,13 @@ fn search_rejects_malformed_requests_explicitly() {
     assert_eq!(body_text(&response), EMPTY_RESULTS);
 }
 
-// ---- 全文つきの応答(full)と索引の温め ----
+// ---- 全文つきの応答(full)と索引の事前構築 ----
 
 /// 抜粋(200 文字)より長い 1 チャンクの文書。改行も引用符も含めない(応答から
 /// json_text_field で text を素朴に切り出すため)。
 fn long_document() -> String {
-    let sentence = "索引の温めは要求を待たずに裏のスレッドで行い、書き込みの後にも作り直す。";
-    let mut body = String::from("# 温め\n\n");
+    let sentence = "索引の事前構築は要求を待たずに裏のスレッドで行い、書き込みの後にも作り直す。";
+    let mut body = String::from("# 事前構築\n\n");
     while body.chars().count() < 340 {
         body.push_str(sentence);
     }
@@ -660,7 +660,7 @@ fn full_results_carry_the_whole_chunk_text() {
     let document = long_document();
     put_document(&server.address, "notes", "warm.md", document.as_bytes());
 
-    let response = search(&server.address, "{\"query\":\"索引の温め\",\"full\":true,\"top_k\":3}");
+    let response = search(&server.address, "{\"query\":\"索引の事前構築\",\"full\":true,\"top_k\":3}");
     assert_eq!(response.status, 200, "{}", body_text(&response));
     let body = body_text(&response);
     assert_eq!(body.matches("\"id\":").count(), 1, "{body}");
@@ -677,23 +677,23 @@ fn full_results_carry_the_whole_chunk_text() {
     assert!(snippet_at < source_at && source_at < text_at, "鍵の並びが辞書順でない: {body}");
 
     // full の無い要求は従来の形のまま(text の鍵が無い)。
-    let response = search(&server.address, "{\"query\":\"索引の温め\",\"top_k\":3}");
+    let response = search(&server.address, "{\"query\":\"索引の事前構築\",\"top_k\":3}");
     assert_eq!(response.status, 200, "{}", body_text(&response));
     let body = body_text(&response);
     assert!(body.contains("\"snippet\":"), "{body}");
     assert!(!body.contains("\"text\":"), "full 無しの応答に text が載っている: {body}");
 
     // full のとき top_k は 10 まで。境目の両側を見る。
-    let response = search(&server.address, "{\"query\":\"索引の温め\",\"full\":true,\"top_k\":10}");
+    let response = search(&server.address, "{\"query\":\"索引の事前構築\",\"full\":true,\"top_k\":10}");
     assert_eq!(response.status, 200, "{}", body_text(&response));
-    let response = search(&server.address, "{\"query\":\"索引の温め\",\"full\":true,\"top_k\":11}");
+    let response = search(&server.address, "{\"query\":\"索引の事前構築\",\"full\":true,\"top_k\":11}");
     assert_eq!(response.status, 400, "{}", body_text(&response));
     assert!(
         body_text(&response).contains("with full, top_k must be in 1..=10"),
         "{}",
         body_text(&response)
     );
-    let response = search(&server.address, "{\"query\":\"索引の温め\",\"full\":\"yes\"}");
+    let response = search(&server.address, "{\"query\":\"索引の事前構築\",\"full\":\"yes\"}");
     assert_eq!(response.status, 400, "{}", body_text(&response));
     assert!(body_text(&response).contains("full"), "{}", body_text(&response));
 }
@@ -725,7 +725,7 @@ fn index_builds_in_log(server: &Server) -> usize {
 }
 
 /// needle の記録が少なくとも want 本になるまで待つ。待つ条件は記録そのものであり、
-/// 上限は温めの静穏(INDEX_WARM_QUIET)と小さなストアの構築・埋め込みを十分に越える
+/// 上限は事前構築の静穏(INDEX_WARM_QUIET)と小さなストアの構築・埋め込みを十分に越える
 /// 安全網である(期限が来たら黙って進まず落ちる。should/0104)。
 fn wait_for_log_lines(server: &Server, needle: &str, want: usize) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -748,7 +748,7 @@ fn wait_for_index_builds(server: &Server, want: usize) {
     wait_for_log_lines(server, INDEX_BUILT, want);
 }
 
-/// 起動直後、要求が 1 つも来なくても索引は温まる(作り直しの記録が残る)。
+/// 起動直後、要求が 1 つも来なくても索引は前もって作られる(作り直しの記録が残る)。
 ///
 /// 欠陥を戻すとどこで落ちるか(should/0137): main.rs の start_index_warmer の呼び出しを
 /// 消すと、要求が無いので記録は 0 本のままで期限に落ちる。記録の行の形を崩すと形の検査で
@@ -766,11 +766,11 @@ fn the_index_is_warmed_without_a_request() {
     assert_eq!(chunks, "0 chunks)", "空のストアの索引は 0 チャンク: {line}");
 }
 
-/// 書き込みの後、次の検索を待たずに索引は作り直され、その検索は温めた索引で答える
+/// 書き込みの後、次の検索を待たずに索引は作り直され、その検索は前もって作った索引で答える
 /// (作り直しの記録がもう 1 本増えず、新しい文書が返る)。
 ///
 /// 欠陥を戻すとどこで落ちるか(should/0137): put_document の nudge_index_warmer を消すと、
-/// 検索を打たないので記録は 1 本のままで期限に落ちる。温めが索引を差し替えずに捨てる
+/// 検索を打たないので記録は 1 本のままで期限に落ちる。事前構築が索引を差し替えずに捨てる
 /// (キャッシュに入れない)と、検索が自分で作り直して記録が 3 本になり、最後の段で落ちる。
 #[test]
 fn a_write_warms_the_index_before_the_next_search() {
@@ -787,5 +787,5 @@ fn a_write_warms_the_index_before_the_next_search() {
     assert_eq!(response.status, 200, "{}", body_text(&response));
     let body = body_text(&response);
     assert!(body.contains("\"document\":\"search_ja\""), "{body}");
-    assert_eq!(index_builds_in_log(&server), 2, "検索が温めた索引を使わず作り直した: {logged}");
+    assert_eq!(index_builds_in_log(&server), 2, "検索が前もって作った索引を使わず作り直した: {logged}");
 }

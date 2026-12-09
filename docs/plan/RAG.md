@@ -28,7 +28,7 @@ wg1 で疎通する)である。計画は [docs/plan/LAMALIUM.md](#68571059-94ed
 
 読み口の側(L1〜L3 で uniqnode が持つもの)は着地している: wg1 のアドレスに束縛する読み口
 (`--listen-agent`。許可表の外は 403)と第 2 段の `--agent-writable`、search の `full` と
-`GET /v1/collections`、索引の温め、出所の meta。仕組みは design/ 側がソースである。
+`GET /v1/collections`、索引の事前構築、出所の meta。仕組みは design/ 側がソースである。
 
 残りは L4 の、crystal の timer が lamalium の文書を送ってくる専用の書き口で、設計は
 [docs/plan/FEED.md](#fa8de6f9-59f8-4512-a815-9f41d305db15)(2026-09-30 の裁定 C)にある。

@@ -150,7 +150,7 @@ agentd(ハーネス)─HTTP─▶ 10.100.0.1:11440 ─server-proxy─wg1─▶ 1
 
 ## uniqnode 側の作業(第 1 段 = L1。実行順)
 
-読み口・`GET /v1/collections`・`full`・索引の温め・`install --system`(`--after` で wg1 の unit を
+読み口・`GET /v1/collections`・`full`・索引の事前構築・`install --system`(`--after` で wg1 の unit を
 待ち、`--listen-agent` を drop-in に書き、読み口の確認 2 本を含む)は着地した(2026-09-06。
 [docs/design/AGENT_DOOR.md](#02f79aec-2f12-41e6-bede-1557d4719e4d)・
 [docs/design/SEARCH.md](#19574e78-9bf5-4f87-a4c2-c4a10222c580)・
@@ -168,7 +168,7 @@ collection seccamp・document 2026-12-battering-ram・page 24〜33 の出典と�
 時限 60 秒・top_k 既定 5・上限 10 は実測で据え置き。向こうの記録は
 docs/analysis/20260906-uniqnode-demo.md、現在形は docs/design/UNIQNODE.md)。
 
-uniqnode 側に残るものは無い(serve の温めはベクトルの索引も作る。現在形は
+uniqnode 側に残るものは無い(serve の事前構築はベクトルの索引も作る。現在形は
 [docs/design/SEARCH.md](#19574e78-9bf5-4f87-a4c2-c4a10222c580) の「索引の構築と世代」)。
 
 ### 第 2 段(書く。裁定 2026-09-06)
@@ -341,11 +341,11 @@ ref は `graph/<グラフ名>/nodes/<ノード名>` が現行の状態ノード�
   着地の時刻は ref レコードの at である。
 - 逆引きは既存の `GET /v1/objects/{id}/referrers` がそのまま効く。専用の隣接索引は要らない。
   実体を分ける前提だから成り立つ判断である: 逆引き索引の世代は object_count で、書き込みの
-  たびに無効化される。本番(55,455 オブジェクト)の冷えた構築は 15.07 秒だが、2,694 オブジェクトの
+  たびに無効化される。本番(55,455 オブジェクト)の何も無い状態からの構築は 15.07 秒だが、2,694 オブジェクトの
   実体では 63 ミリ秒であった(2026-09-08 の実測)。
 - グラフ層は検索索引を乱さない。検索索引の世代は collections/ 配下の ref の束縛であり
   (取りこぼしが無い限り object_count を見ない)、`graph/` の ref も新しいオブジェクトも
-  束縛を変えない。実装は温めへ合図を送らないことでこれを守る。
+  束縛を変えない。実装は事前構築へ合図を送らないことでこれを守る。
 
 辺の型の語彙と attrs の初期セットは lamalium 側が決める(2026-09-08 の合意)。型は
 blocks(順序制約)・lands(着地条件)・ruling(裁定待ちの門)・serial(向きを持たない直列。

@@ -89,7 +89,7 @@ fn the_log_rotates_by_size_and_keeps_a_bounded_number_of_generations() {
     let first_line = {
         // 起動の記録は最初の世代に入る。回転が効いていれば、これは最後には消えている。
         // 起動の行だけで上限を越え、読む前に既に世代が送られていることがある(索引の
-        // 温めの行は listening on の後に書かれる)ので、今ある一番古い世代の先頭を読む。
+        // 事前構築の行は listening on の後に書かれる)ので、今ある一番古い世代の先頭を読む。
         let oldest = (1..=RETAINED_GENERATIONS)
             .rev()
             .map(|generation| generation_path(&path, generation))
